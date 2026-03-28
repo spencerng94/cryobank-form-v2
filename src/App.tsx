@@ -23,7 +23,12 @@ import {
   Save, 
   Trash2, 
   Plus,
-  FileJson
+  FileJson,
+  Info,
+  Share,
+  PlusCircle,
+  X,
+  Download
 } from 'lucide-react';
 import { FormType, VendorFormData, PatientInfo } from './types';
 import { FORM_CONFIGS } from './constants';
@@ -78,6 +83,9 @@ export default function App() {
   const reviewRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
+  const [showInstallInfo, setShowInstallInfo] = useState(false);
+  const [activeUser, setActiveUser] = useState<number>(1);
+  const [pendingUserSwitch, setPendingUserSwitch] = useState<number | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -126,12 +134,16 @@ export default function App() {
   useEffect(() => {
     const savedStep = localStorage.getItem('vendor_onboarding_step');
     const savedForm = localStorage.getItem('vendor_onboarding_form') as FormType;
+    const savedUser = localStorage.getItem('vendor_active_user');
 
     if (savedStep && ['SELECTION', 'FORM', 'REVIEW', 'SUCCESS'].includes(savedStep)) {
       setStep(savedStep as any);
     }
     if (savedForm) {
       setSelectedForm(savedForm);
+    }
+    if (savedUser) {
+      setActiveUser(parseInt(savedUser, 10));
     }
     
     if (navigator.onLine) {
@@ -141,10 +153,10 @@ export default function App() {
     setIsLoaded(true);
   }, []);
 
-  // 2. Hydrate Form Data when Form is Selected or Step changes to FORM
+  // 2. Hydrate Form Data when Form is Selected, Step changes to FORM, or User changes
   useEffect(() => {
     if (isLoaded && step === 'FORM') {
-      const key = `draft_${selectedForm}`;
+      const key = `user_${activeUser}_form_${selectedForm}`;
       const saved = localStorage.getItem(key);
       if (saved) {
         try {
@@ -156,7 +168,7 @@ export default function App() {
         setFormData(INITIAL_DATA);
       }
     }
-  }, [selectedForm, isLoaded, step]);
+  }, [selectedForm, isLoaded, step, activeUser]);
 
   // 3. Real-Time Sync to localStorage with Visual Feedback
   useEffect(() => {
@@ -164,10 +176,11 @@ export default function App() {
       // Save global app state
       localStorage.setItem('vendor_onboarding_step', step);
       localStorage.setItem('vendor_onboarding_form', selectedForm);
+      localStorage.setItem('vendor_active_user', activeUser.toString());
 
       // Save form-specific draft if in FORM step
       if (step === 'FORM') {
-        const key = `draft_${selectedForm}`;
+        const key = `user_${activeUser}_form_${selectedForm}`;
         localStorage.setItem(key, JSON.stringify(formData));
         
         // Visual feedback debounce
@@ -178,7 +191,7 @@ export default function App() {
         }, 500);
       }
     }
-  }, [formData, step, selectedForm, isLoaded]);
+  }, [formData, step, selectedForm, isLoaded, activeUser]);
 
   const validateForm = () => {
     if (!currentConfig) return false;
@@ -1199,58 +1212,91 @@ export default function App() {
       </div>
 
       <div className="relative max-w-7xl mx-auto px-6 py-12 lg:py-24">
-        <header className="mb-16 space-y-4">
-          <motion.div 
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="flex items-center space-x-3 text-white/60"
-          >
-            <Building2 className="w-5 h-5" />
-            <span className="text-sm font-bold tracking-widest uppercase">CryoFuture Portal</span>
+        <header className="mb-16 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <motion.div 
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="flex items-center space-x-3 text-white/60"
+            >
+              <Building2 className="w-5 h-5" />
+              <span className="text-sm font-bold tracking-widest uppercase">CryoFuture Portal</span>
+              <button 
+                onClick={() => setShowInstallInfo(true)}
+                className="p-1.5 rounded-full bg-white/5 border border-white/10 hover:bg-white/10 transition-colors"
+                title="Installation Instructions"
+              >
+                <Info className="w-4 h-4 text-white/60" />
+              </button>
+            </motion.div>
+
             {!isOnline && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="flex items-center space-x-2 px-3 py-1 bg-red-500/20 border border-red-500/30 rounded-full"
+                className="flex items-center space-x-2 px-3 py-1 bg-red-500/20 border border-red-500/30 rounded-full w-fit"
               >
                 <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
                 <span className="text-[10px] font-bold text-red-500 uppercase tracking-widest">Offline Mode</span>
               </motion.div>
             )}
-          </motion.div>
-          
-          <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8">
-            <div className="space-y-4">
-              <motion.h1 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="text-5xl lg:text-7xl font-bold tracking-tight"
-              >
-                {step === 'SELECTION' ? (
-                  <>Select <span className="text-white/40 italic">Form</span></>
-                ) : selectedForm === 'CLINIC_TO_CRYOFUTURE_BULK' ? (
-                  <>Clinic to <span className="text-white/40 italic">CryoFuture</span></>
-                ) : selectedForm === 'CLINIC_TO_CLINIC_TRANSPORT' ? (
-                  <>Clinic to <span className="text-white/40 italic">Clinic</span></>
-                ) : (
-                  <>CryoFuture to <span className="text-white/40 italic">Clinic</span></>
+          </div>
+
+          {/* User Profile System - 2 rows of 6 */}
+          <div className="grid grid-cols-6 gap-2 sm:gap-3">
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((userId) => (
+              <button
+                key={userId}
+                onClick={() => {
+                  if (userId !== activeUser) {
+                    setPendingUserSwitch(userId);
+                  }
+                }}
+                className={cn(
+                  "w-9 h-9 rounded-xl flex items-center justify-center text-[11px] font-bold transition-all duration-300",
+                  "backdrop-blur-md border",
+                  activeUser === userId 
+                    ? "bg-white/20 border-white/40 text-white shadow-[0_0_20px_rgba(255,255,255,0.2)] scale-110 z-10" 
+                    : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:border-white/20"
                 )}
-              </motion.h1>
-              <motion.p 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="text-lg text-white/40 max-w-2xl"
               >
-                {step === 'SELECTION' 
-                  ? "Choose the appropriate verification form to begin the onboarding process."
-                  : "Local Verification Form. Secure, efficient, and paperless."
-                }
-              </motion.p>
-            </div>
+                {userId}
+              </button>
+            ))}
           </div>
         </header>
+
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8 mb-16">
+          <div className="space-y-4">
+            <motion.h1 
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              className="text-5xl lg:text-7xl font-bold tracking-tight"
+            >
+              {step === 'SELECTION' ? (
+                <>Select <span className="text-white/40 italic">Form</span></>
+              ) : selectedForm === 'CLINIC_TO_CRYOFUTURE_BULK' ? (
+                <>Clinic to <span className="text-white/40 italic">CryoFuture</span></>
+              ) : selectedForm === 'CLINIC_TO_CLINIC_TRANSPORT' ? (
+                <>Clinic to <span className="text-white/40 italic">Clinic</span></>
+              ) : (
+                <>CryoFuture to <span className="text-white/40 italic">Clinic</span></>
+              )}
+            </motion.h1>
+            <motion.p 
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="text-lg text-white/40 max-w-2xl"
+            >
+              {step === 'SELECTION' 
+                ? "Choose the appropriate verification form to begin the onboarding process."
+                : "Local Verification Form. Secure, efficient, and paperless."
+              }
+            </motion.p>
+          </div>
+        </div>
 
         <AnimatePresence mode="wait">
           {step === 'SELECTION' && (
@@ -1465,6 +1511,155 @@ export default function App() {
           </p>
         </footer>
       </div>
+
+      {/* Installation Instructions Modal */}
+      <AnimatePresence>
+        {showInstallInfo && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowInstallInfo(false)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="relative w-full max-w-lg bg-[#141414] border border-white/10 rounded-[2.5rem] overflow-hidden shadow-2xl"
+            >
+              <div className="p-8 space-y-8">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-3">
+                    <div className="p-2 rounded-xl bg-white/5 border border-white/10">
+                      <Download className="w-5 h-5 text-white" />
+                    </div>
+                    <h3 className="text-xl font-bold tracking-tight">Install App</h3>
+                  </div>
+                  <button 
+                    onClick={() => setShowInstallInfo(false)}
+                    className="p-2 rounded-full hover:bg-white/5 transition-colors"
+                  >
+                    <X className="w-5 h-5 text-white/40" />
+                  </button>
+                </div>
+
+                <div className="space-y-6">
+                  <div className="flex space-x-4">
+                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-xs font-bold">1</div>
+                    <div className="space-y-1">
+                      <p className="font-bold text-white/90">Open Safari</p>
+                      <p className="text-sm text-white/40 leading-relaxed">
+                        Navigate to the portal URL on your iPad.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex space-x-4">
+                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-xs font-bold">2</div>
+                    <div className="space-y-1">
+                      <p className="font-bold text-white/90 flex items-center space-x-2">
+                        <span>Tap the Share Icon</span>
+                        <Share className="w-4 h-4 text-white/60" />
+                      </p>
+                      <p className="text-sm text-white/40 leading-relaxed">
+                        Located next to the address bar (square with upward arrow).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex space-x-4">
+                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-xs font-bold">3</div>
+                    <div className="space-y-1">
+                      <p className="font-bold text-white/90 flex items-center space-x-2">
+                        <span>Add to Home Screen</span>
+                        <PlusCircle className="w-4 h-4 text-white/60" />
+                      </p>
+                      <p className="text-sm text-white/40 leading-relaxed">
+                        Scroll down and select "Add to Home Screen".
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex space-x-4">
+                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-xs font-bold">4</div>
+                    <div className="space-y-1">
+                      <p className="font-bold text-white/90">Confirm & Add</p>
+                      <p className="text-sm text-white/40 leading-relaxed">
+                        Rename it "Cryobank Portal" and tap <span className="text-white font-bold">Add</span>.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setShowInstallInfo(false)}
+                  className="w-full py-4 bg-white text-black font-bold rounded-2xl hover:bg-white/90 transition-all active:scale-[0.98]"
+                >
+                  Got it
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* User Switch Confirmation Modal */}
+      <AnimatePresence>
+        {pendingUserSwitch !== null && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setPendingUserSwitch(null)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="relative w-full max-w-md bg-[#141414] border border-white/10 rounded-[2.5rem] overflow-hidden shadow-2xl"
+            >
+              <div className="p-8 space-y-6">
+                <div className="flex items-center space-x-4">
+                  <div className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                    <Users className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h3 className="text-xl font-bold tracking-tight">Switch Profile?</h3>
+                    <p className="text-sm text-white/40">Change active user session</p>
+                  </div>
+                </div>
+
+                <p className="text-white/60 leading-relaxed">
+                  Switch to <span className="text-white font-bold">User {pendingUserSwitch}</span>? 
+                  Your current progress will be saved, and User {pendingUserSwitch}'s drafts will be loaded.
+                </p>
+
+                <div className="flex flex-col space-y-3">
+                  <button
+                    onClick={() => {
+                      setActiveUser(pendingUserSwitch);
+                      setPendingUserSwitch(null);
+                    }}
+                    className="w-full py-4 bg-white text-black font-bold rounded-2xl hover:bg-white/90 transition-all active:scale-[0.98]"
+                  >
+                    Confirm Switch
+                  </button>
+                  <button
+                    onClick={() => setPendingUserSwitch(null)}
+                    className="w-full py-4 bg-white/5 text-white/60 font-bold rounded-2xl hover:bg-white/10 transition-all"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
